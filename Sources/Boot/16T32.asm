@@ -15,7 +15,7 @@ _kernel_move:
     mov dx,0x0080
     mov cx,0x0012
     mov bx,0x2000
-    mov ax,0x0208
+    mov ax,0x0220
     int 0x13
     mov ax,0x0000
     mov es,ax
@@ -29,6 +29,7 @@ _A20:
     in al,0x92
     or al,2
     out 0x92,al
+    ret
 _gdt_init: 
     ;NULL
     mov dword [0x6000],0x00000000
@@ -71,6 +72,11 @@ _idt_init:
     mov cx,8
     call _set_idt
 
+    mov ax,_NM
+    mov word [0x6838],ax
+    mov word [0x683A],0x0008
+    mov dword [0x683C],0x00008E00
+
     mov ax,_GP
     mov word [0x6868],ax
     mov word [0x686A],0x0008
@@ -80,16 +86,26 @@ _idt_init:
     mov word [0x6900],0x0000
     mov word [0x6902],0x0040    ;tss
     mov dword [0x6904],0x0000E500    ;task gate
-    
+
     mov ax,_KEYBOARD
     mov word [0x6908],ax
     mov word [0x690A],0x0008
     mov dword [0x690C],0x0000EE00
 
+    mov ax,_RTC
+    mov word [0x6940],ax
+    mov word [0x6942],0x0008
+    mov dword [0x6944],0x0000EE00
+
     mov ax,_VIDEO
     mov word [0x6980],ax
     mov word [0x6982],0x0008
     mov dword [0x6984],0x0000EE00
+
+    mov ax,_SERVER
+    mov word [0x6988],ax
+    mov word [0x698A],0x0008
+    mov dword [0x698C],0x0000EE00
 
     mov word [0x2020],0x6A00
 
@@ -130,16 +146,302 @@ _set_idt:
 
 bits 32
 
+_SERVER:
+    cmp bh,0x00  ;load base
+    je _LOAD_BASE
+    cmp bh,0x01  ;creat task
+    je _creat_task
+_LOAD_BASE:
+    mov eax,0x00000000
+    mov ax,ds
+
+    push ds
+    mov bx,0x10
+    mov ds,bx
+
+    and ax,0xF8  ;Discard low 3 bit
+    shr eax,4  ;task n(index 1)
+    sub eax,1
+    shl eax,2
+    add eax,0x10000
+    mov edi,eax
+    mov dword eax,[edi]
+    pop ds
+    iret
+_creat_task:
+    pushad
+    mov dword ebx,[0x2028]  ;save base table bp
+    mov dword [ebx],eax ;save base
+    add ebx,4
+    mov dword [0x2028],ebx
+
+
+    mov word bx,[0x2000]
+    mov word [bx],0x0067
+    add bx,2
+    mov word dx,[0x2002]
+    mov word [bx],dx
+    add bx,2
+    mov dword [bx],0x00008900
+    add bx,4
+    mov word [0x2000],bx
+    add dx,0x80
+    mov word [0x2002],dx
+
+    call _ldt_creat
+    call _tss_creat
+    mov word bx,[0x2020]
+    mov word [bx],0x0000
+    add bx,2
+    mov word dx,[0x2000]
+    sub dx,0x6008
+    mov word [bx],dx
+    add bx,2
+    mov dword [bx],0x0000E500
+    add bx,4
+    mov word [0x2020],bx
+    popad
+    iret
+_tss_creat:
+    mov word bx,[0x2002]
+    sub bx,0x80
+    mov dx,bx
+    mov word [bx],0x0038 ;backtss
+    mov word [bx+2],0x0000
+    mov dword [bx+4],0x0000FFF0 ;esp0
+    mov word [bx+8],0x0018 ;ss0
+    mov word [bx+10],0x0000
+    mov dword [bx+12],0x00000000 ;esp1
+    mov word [bx+16],0x0000  ;ss1
+    mov word [bx+18],0x0000
+    mov dword [bx+20],0x00000000 ;esp2
+    mov word [bx+24],0x0000  ;ss2
+    mov word [bx+26],0x0000
+    mov dword [bx+28],0x00000000 ;cr3
+    mov dword [bx+32],0x00000000 ;eip
+    mov dword [bx+36],0x00000202 ;eflags
+    mov dword [bx+40],0x00000000 ;eax
+    mov dword [bx+44],0x00000000 ;ecx
+    mov dword [bx+48],0x00000000 ;edx
+    mov dword [bx+52],0x00000000 ;ebx
+    mov dword [bx+56],0x0000FFF0 ;esp
+    mov dword [bx+60],0x00000000 ;ebp
+    mov dword [bx+64],0x00000000 ;esi
+    mov dword [bx+68],0x00000000 ;edi
+    add cx,8
+    mov word [bx+72],cx ;es
+    mov word [bx+74],0x0000
+    sub cx,8
+    mov word [bx+76],cx ;cs
+    mov word [bx+78],0x0000
+    mov word [bx+80],0x002B ;ss
+    mov word [bx+82],0x0000
+    add cx,8
+    mov word [bx+84],cx ;ds
+    mov word [bx+86],0x0000
+    mov word [bx+88],0x0000 ;fs
+    mov word [bx+90],0x0000
+    mov word [bx+92],0x0000 ;gs
+    mov word [bx+94],0x0000
+    mov word [bx+96],0x0030 ;ldt
+    mov word [bx+98],0x0000
+    mov word [bx+100],0x0000
+    mov word [bx+102],0x0068 ;i/o_addr
+
+    ret
+_ldt_creat:
+    mov word bx,[0x2010]
+    mov cx,bx
+    sub cx,0x1C00
+    or cx,0x7 ;ti=1,dpl=3
+    mov edx,eax
+    shr edx,16
+
+    sub esi,1
+    mov word [bx],si
+    add bx,2
+    mov word [bx],ax
+    add bx,2
+    mov byte [bx],dl
+    add bx,1
+    mov byte [bx],0xFA
+    add bx,1
+    mov byte [bx],0x40
+    add bx,1
+    mov byte [bx],dh
+    add bx,1
+
+    sub edi,1
+    mov word [bx],di
+    add bx,2
+    mov word [bx],ax
+    add bx,2
+    mov byte [bx],dl
+    add bx,1
+    mov byte [bx],0xF2
+    add bx,1
+    mov byte [bx],0x40
+    add bx,1
+    mov byte [bx],dh
+    add bx,1
+
+    mov word [0x2010],bx
+    ret
+_RTC:
+    push ds
+    mov bx,0x10
+    mov ds,bx
+
+    mov al,0x0C 
+    out 0x70,al 
+    in  al,0x71
+    test al,0x10
+    jnz _read_time
+    jmp _rtc_exit
+
+_read_time:
+    mov al,0x0A
+    out 0x70,al
+    nop
+    nop
+    in al,0x71
+    test al,0x80
+    jnz _read_time
+
+    mov byte [0x4000],0x32
+    mov byte [0x4001],0x30
+
+    nop
+    nop
+    mov al,0x09
+    out 0x70,al
+    in al,0x71
+    mov bl,al
+    shr bl,4
+    shl bl,4
+    sub al,bl
+    shr bl,4
+    add bl,0x30
+    mov byte [0x4002],bl
+    add al,0x30
+    mov byte [0x4003],al
+
+    mov byte [0x4004],0x2f
+
+    nop
+    nop
+    mov al,0x08
+    out 0x70,al
+    in al,0x71
+    mov bl,al
+    shr bl,4
+    shl bl,4
+    sub al,bl
+    shr bl,4
+    add bl,0x30
+    mov byte [0x4005],bl
+    add al,0x30
+    mov byte [0x4006],al
+
+    mov byte [0x4007],0x2f
+
+    nop
+    nop
+    mov al,0x07
+    out 0x70,al
+    in al,0x71
+    mov bl,al
+    shr bl,4
+    shl bl,4
+    sub al,bl
+    shr bl,4
+    add bl,0x30
+    mov byte [0x4008],bl
+    add al,0x30
+    mov byte [0x4009],al
+
+    mov byte [0x400A],0x20
+
+    nop
+    nop
+    mov al,0x04
+    out 0x70,al
+    in al,0x71
+    mov bl,al
+    shr bl,4
+    shl bl,4
+    sub al,bl
+    shr bl,4
+    add bl,0x30
+    mov byte [0x400B],bl
+    add al,0x30
+    mov byte [0x400C],al
+
+    mov byte [0x400D],0x3a
+
+    nop
+    nop
+    mov al,0x02
+    out 0x70,al
+    in al,0x71
+    mov bl,al
+    shr bl,4
+    shl bl,4
+    sub al,bl
+    shr bl,4
+    add bl,0x30
+    mov byte [0x400E],bl
+    add al,0x30
+    mov byte [0x400F],al
+
+    mov byte [0x4010],0x3a
+
+    nop
+    nop
+    mov al,0x00
+    out 0x70,al
+    in al,0x71
+    mov bl,al
+    shr bl,4
+    shl bl,4
+    sub al,bl
+    shr bl,4
+    add bl,0x30
+    mov byte [0x4011],bl
+    add al,0x30
+    mov byte [0x4012],al
+
+    mov edi,[0x2008]
+    push edi
+    mov ax,0x0007
+    mov esi,0x4000
+    mov edi,0x183C
+    mov ecx,19
+    int 0x30
+    pop edi
+    mov [0x2008],edi
+    jmp _rtc_exit
+
+_rtc_exit:
+    pop ds
+
+    mov al,0x20 
+    out 0xA0,al
+    out 0x20,al
+    iret
 _m_irq_int:
     mov al,0x20
     out 0x20,al
     iret
 _s_irq_int:
     mov al,0x20 
-    out 0x20,al
     out 0xA0,al
+    out 0x20,al
     iret
 _default_int:
+    iret
+_NM:
+    clts
     iret
 _GP:
     pop eax  ;error code
@@ -159,8 +461,19 @@ _VIDEO:
     je _clean_char
     cmp ah,0x04
     je _clean_line
+    cmp ah,0x05
+    je _set_color
     cmp ah,0x80
     je _set_cursor
+_set_color:
+    mov ecx,2000
+    mov ebx,0xB8001
+    _set_color_loop:
+        mov [ebx],al
+        add ebx,2
+        loop _set_color_loop
+    pop ds
+    iret
 _clean_char:
     mov edi,[0x2008]
     sub edi,2
@@ -192,7 +505,12 @@ _clean_line:
     imul edi,0xA0
     add edi,0xB8000
     mov ecx,80
-    mov ax,0x0720
+    _clean_line_loop:
+        mov byte [edi],0x00
+        add edi,1
+        mov byte [edi],al
+        add edi,1
+        loop _clean_line_loop
     rep stosw
 
     pop es

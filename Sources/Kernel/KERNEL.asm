@@ -71,24 +71,33 @@ _ready:
     mov dword [0x603C],0x00008900
 
     call _pit_tss
-    call _idt
-    call _ldt_set
+    call _ldt_init
+
+    ;RTC
+    mov al,0x0C
+    out 0x70,al
+    in al,0x71
+
+    mov al,0x0B
+    out 0x70,al
+    mov al,0x12
+    out 0x71,al
 
     mov al,0x0A
-    or al,0x80
     out 0x70,al
     in al,0x71
     and al,0xF0
-    or al,0x0B
-    out 0x71,al
-    mov al,0x0B
-    or al,0x80
+    mov ah,al
+    mov al,0x0A
     out 0x70,al
-    mov al,0x42
+    mov al,ah
     out 0x71,al
-    mov al,0x00
-    out 0x70,al
 
+    mov al,0x0C
+    out 0x70,al
+    in  al,0x71 
+
+    ;PIT
     mov al,0x34
     out 0x43,al
     mov al,0xA9
@@ -96,12 +105,29 @@ _ready:
     mov al,0x04
     out 0x40,al
 
+    ;8259A
     mov al,0xF8
     out 0x21,al
     mov al,0xFE
     out 0xA1,al
 
-    sti
+    ;SSE
+    fninit
+    mov eax,cr0 
+    and eax,0xFFFFFFF3
+    or  eax,0x02
+    mov cr0,eax
+    mov eax,cr4
+    or  eax,0x00000600
+    mov cr4,eax
+
+    mov dword [0x2028],0x00010000
+    mov bh,0x01
+    mov eax,0x00012000 ;application base
+    mov esi,0x00004000 ;code limit
+    mov edi,0x00008000 ;data limit
+    int 0x31
+
     jmp 0x38:0
 
 
@@ -109,9 +135,6 @@ _ready:
 
 
 _kernel_main:
-    mov dword [0x2028],0x00010000
-    mov eax,0x00012000
-    call _creat_task
     mov ax,0x0070
     mov esi,msg1
     mov edi,0x0000
@@ -122,13 +145,12 @@ _kernel_main:
     mov edi,0x1700
     mov ecx,80
     int 0x30
+    sti
 _kernel_main_loop:
     mov dword [0x604C],0x00008900
     call 0x48:0    ;task command
     jmp _kernel_main_loop
 ;================
-
-
 _pit_tss:
     mov word [0x100],0x0038   ;backtss
     mov word [0x102],0x0000
@@ -176,163 +198,15 @@ _pit_tss:
     mov word [0x2000],0x6048
     mov word [0x2002],0x0180
     ret
-_idt:
-    mov ax,_SERVER
-    mov word [0x6988],ax
-    mov word [0x698A],0x0008
-    mov dword [0x698C],0x0000EE00
-    ret
-_SERVER:
-    cmp ah,0x00  ;load base
-    je _LOAD_BASE
-_LOAD_BASE:
-    mov eax,0x00000000
-    mov ax,ds
-
-    push ds
-    mov bx,0x10
-    mov ds,bx
-
-    and ax,0xF8  ;Discard low 3 bit
-    shr eax,4  ;task n(index 1)
-    sub eax,1
-    shl eax,2
-    add eax,0x10000
-    mov edi,eax
-    mov dword eax,[edi]
-    pop ds
-    iret
 _PIT_INT:
     mov word [0x100],0x0038 ;kernel
-    mov word [0x120],_PIT_INT
-    pushf
-    pop eax
-    or eax,0x00004000 ;set eflags.nt = 1
-    push eax
-    popf
     mov al,0x20
     out 0x20,al
     iret
     jmp _PIT_INT
-_creat_task:
-    mov dword ebx,[0x2028]  ;save base table bp
-    mov dword [ebx],eax ;save base
-    add ebx,4
-    mov dword [0x2028],ebx
-
-
-    mov word bx,[0x2000]
-    mov word [bx],0x0067
-    add bx,2
-    mov word dx,[0x2002]
-    mov word [bx],dx
-    add bx,2
-    mov dword [bx],0x00008900
-    add bx,4
-    mov word [0x2000],bx
-    add dx,0x80
-    mov word [0x2002],dx
-
-    call _ldt_creat
-    call _tss_creat
-    mov word bx,[0x2020]
-    mov word [bx],0x0000
-    add bx,2
-    mov word dx,[0x2000]
-    sub dx,0x6008
-    mov word [bx],dx
-    add bx,2
-    mov dword [bx],0x0000E500
-    add bx,4
-    mov word [0x2020],bx
-    ret
-_tss_creat:
-    mov word bx,[0x2002]
-    sub bx,0x80
-    mov dx,bx
-    mov word [bx],0x0038 ;backtss
-    mov word [bx+2],0x0000
-    mov dword [bx+4],0x0000FFF0 ;esp0
-    mov word [bx+8],0x0018 ;ss0
-    mov word [bx+10],0x0000
-    mov dword [bx+12],0x00000000 ;esp1
-    mov word [bx+16],0x0000  ;ss1
-    mov word [bx+18],0x0000
-    mov dword [bx+20],0x00000000 ;esp2
-    mov word [bx+24],0x0000  ;ss2
-    mov word [bx+26],0x0000
-    mov dword [bx+28],0x00000000 ;cr3
-    mov dword [bx+32],0x00000000 ;eip
-    mov dword [bx+36],0x00000202 ;eflags
-    mov dword [bx+40],0x00000000 ;eax
-    mov dword [bx+44],0x00000000 ;ecx
-    mov dword [bx+48],0x00000000 ;edx
-    mov dword [bx+52],0x00000000 ;ebx
-    mov dword [bx+56],0x0000FFF0 ;esp
-    mov dword [bx+60],0x00000000 ;ebp
-    mov dword [bx+64],0x00000000 ;esi
-    mov dword [bx+68],0x00000000 ;edi
-    add cx,8
-    mov word [bx+72],cx ;es
-    mov word [bx+74],0x0000
-    sub cx,8
-    mov word [bx+76],cx ;cs
-    mov word [bx+78],0x0000
-    mov word [bx+80],0x002B ;ss
-    mov word [bx+82],0x0000
-    add cx,8
-    mov word [bx+84],cx ;ds
-    mov word [bx+86],0x0000
-    mov word [bx+88],0x0000 ;fs
-    mov word [bx+90],0x0000
-    mov word [bx+92],0x0000 ;gs
-    mov word [bx+94],0x0000
-    mov word [bx+96],0x0030 ;ldt
-    mov word [bx+98],0x0000
-    mov word [bx+100],0x0000
-    mov word [bx+102],0x0068 ;i/o_addr
-
-    ret
-_ldt_creat:
-    mov word bx,[0x2010]
-    mov cx,bx
-    sub cx,0x1C00
-    or cx,0x7 ;ti=1,dpl=3
-    mov edx,eax
-    shr edx,16
-
-    mov word [bx],0x0FFF
-    add bx,2
-    mov word [bx],ax
-    add bx,2
-    mov byte [bx],dl
-    add bx,1
-    mov byte [bx],0xFA
-    add bx,1
-    mov byte [bx],0x40
-    add bx,1
-    mov byte [bx],dh
-    add bx,1
-
-    mov word [bx],0x0FFF
-    add bx,2
-    mov word [bx],ax
-    add bx,2
-    mov byte [bx],dl
-    add bx,1
-    mov byte [bx],0xF2
-    add bx,1
-    mov byte [bx],0x40
-    add bx,1
-    mov byte [bx],dh
-    add bx,1
-
-    mov word [0x2010],bx
-    ret
-_ldt_set:
+_ldt_init:
     mov dword [0x1C00],0x00000000
     mov dword [0x1C04],0x00000000
-
     mov word [0x2010],0x1C08
     ret
 msg1 db '**Welcome to OpenFerain 26.0 system**'
