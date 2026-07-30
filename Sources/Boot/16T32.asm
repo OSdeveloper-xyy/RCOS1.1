@@ -77,6 +77,11 @@ _idt_init:
     mov word [0x683A],0x0008
     mov dword [0x683C],0x00008E00
 
+    mov ax,_SS
+    mov word [0x6860],ax
+    mov word [0x6862],0x0008
+    mov dword [0x6864],0x00008E00
+
     mov ax,_GP
     mov word [0x6868],ax
     mov word [0x686A],0x0008
@@ -444,7 +449,10 @@ _NM:
     clts
     iret
 _GP:
-    pop eax  ;error code
+    pop eax  ;GP error code
+    iret
+_SS:
+    pop eax  ;SS error code
     iret
 _VIDEO:
     push ds

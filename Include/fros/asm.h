@@ -20,7 +20,7 @@ static inline void outpb(uint16_t port,uint8_t operand){
     );
     return;
 }
-static __attribute__((optimize("O0","no-inline"))) void creat_ring0_tss(uint32_t tss_base,void (*func)(void)){
+static __attribute__((optimize("no-inline"))) void creat_ring0_tss(uint32_t tss_base,void (*func)(void)){
     __asm__ __volatile__ (
         "movl %[base], %%ebx\n"
         "movw $0x0000, 0x00(%%ebx)\n"    // 0x80 → 0(ebx) backtss
@@ -69,9 +69,9 @@ static __attribute__((optimize("O0","no-inline"))) void creat_ring0_tss(uint32_t
         : [base] "r"(tss_base),[entry] "r"(func)
         : "eax","ebx","memory"
     );
-    return;
+   return;
 }
-static __attribute__((optimize("O0","no-inline"))) void creat_task(uint32_t TaskBase,uint32_t TaskCSlimit,uint32_t TaskDSlimit){
+static __attribute__((optimize("no-inline"))) void creat_task(uint32_t TaskBase,uint32_t TaskCSlimit,uint32_t TaskDSlimit){
     __asm__ __volatile__ (
         "movb $0x01,%%bh\n\t"
         "int $0x31"
@@ -81,22 +81,4 @@ static __attribute__((optimize("O0","no-inline"))) void creat_task(uint32_t Task
     );
     return;
 }
-static __attribute__((optimize("O0","no-inline"))) void gototask(uint16_t tss_segment){
-    uint32_t *gdt_tss_p = (uint32_t *)(tss_segment + 0x6004);
-    __asm__ __volatile__ ("movl $0x00008900,(%%eax) ": : "a" (gdt_tss_p): "memory"); //Clear Busy
-    static struct{
-        uint32_t offset;
-        uint16_t segment;
-    }__attribute__((packed)) call_data;
-    call_data.offset = 0;
-    call_data.segment = tss_segment;
-    __asm__ __volatile__ (
-        "lcall (%%ebx)"
-        :
-        : "b"(&call_data)
-        : "memory"
-    );
-    return;
-}
-
 #endif

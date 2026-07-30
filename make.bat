@@ -23,15 +23,13 @@ REM This is the source file compilation stage.
 %NASM% Sources\Boot\setup.asm -o Image\setup.bin
 %NASM% Sources\Boot\16T32.asm -o Image\16T32.bin
 %NASM% Sources\Kernel\KERNEL.asm -o Image\KERNEL.bin
-%GCC%Sources\Kernel\linker.ld Sources\Kernel\KERNEL.c -o Image\KERNEL.elf
-%OBJ% Image\KERNEL.elf Image\KERNEL.bin
 %GCC%Option\linker.ld Sources\Application\cmd.c -o Image\cmd.elf
 %OBJ% Image\cmd.elf Image\cmd.bin
 REM This is the mirror stitching step.
 copy /b Image\setup.bin + Image\16T32.bin + Image\KERNEL.bin + Image\cmd.bin Image\OpenFerainOS26.0.img
+fsutil file seteof "Image\OpenFerainOS26.0.img" 4194304
 REM This is the deletion step.
 del Image\cmd.elf
-del Image\KERNEL.elf
 del Image\setup.bin
 del Image\16T32.bin
 del Image\KERNEL.bin
